@@ -5,7 +5,7 @@ cd "$d"
 exec 9>/run/cloudshare-upgrade.lock
 flock -n 9 || exit 1
 rm -f data/update.request
-status(){ printf '%s %s\n' "$(date -Is)" "$1" | runuser -u cloudshare -- tee data/update.status; }
+status(){ printf '%s %s\n' "$(date -Is)" "$1" | runuser -u cloudshare -- tee "$d/data/update.status"; }
 work=$(mktemp -d)
 chmod 711 "$work"
 stopped=0
