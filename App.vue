@@ -45,6 +45,7 @@ import {
   Eye,
   Plus,
   Inbox,
+  Megaphone,
   PackageOpen,
   AlertCircle,
   LoaderCircle,
@@ -67,6 +68,7 @@ const tabs = [
     "下载统计",
     "系统设置",
     "上传审核",
+    "公告板",
   ],
   icons = [
     LayoutDashboard,
@@ -78,6 +80,7 @@ const tabs = [
     ChartColumn,
     Settings,
     Inbox,
+    Megaphone,
   ];
 const theme = ref(localStorage.theme === "dark"),
   page = ref(0),
@@ -317,6 +320,8 @@ async function action(op, x = {}, ask = "") {
 function submit() {
   let f = form.value;
   let op = {
+    新建公告: "announce",
+    编辑公告: "announce",
     编辑文件: "edit",
     创建分享: "share",
     添加订阅: "subscribe",
@@ -613,6 +618,22 @@ function drop(e) {
             {{ data.expires ? "有效期至 " + date(data.expires) : "长期有效" }}
           </p>
         </div>
+        <section
+          v-if="!admin && data.announcements?.length"
+          class="panel board"
+        >
+          <h3 class="flex items-center gap-2"><Megaphone />公告板</h3>
+          <details
+            v-for="(a, i) in data.announcements"
+            :key="a.id"
+            :open="i === 0"
+          >
+            <summary>
+              {{ a.title }} <small>{{ date(a.updated) }}</small>
+            </summary>
+            <p class="whitespace-pre-wrap">{{ a.content }}</p>
+          </details>
+        </section>
         <Transition name="transfer"
           ><div class="panel" v-if="progress">
             <p>{{ progress.name }} · {{ progress.p }}%</p>
@@ -875,6 +896,54 @@ function drop(e) {
           </div>
         </template>
 
+        <template v-if="admin && page === 9">
+          <div class="row mb-4">
+            <p>发布后展示在下载中心和所有分享页，密码分享需验证后查看。</p>
+            <button
+              class="primary"
+              @click="open('新建公告', { published: true })"
+            >
+              <Plus />新建公告
+            </button>
+          </div>
+          <div class="panel center" v-if="!data.announcements.length">
+            <Megaphone />暂无公告
+          </div>
+          <article
+            class="panel mb-4"
+            v-for="a in data.announcements"
+            :key="a.id"
+          >
+            <h3>{{ a.title }}</h3>
+            <p class="whitespace-pre-wrap">{{ a.content }}</p>
+            <div class="row">
+              <small
+                >{{ a.published ? "已发布" : "未发布" }} ·
+                {{ date(a.updated) }}</small
+              >
+              <div class="flex flex-wrap">
+                <button
+                  @click="open('编辑公告', { ...a, published: !!a.published })"
+                >
+                  编辑
+                </button>
+                <button
+                  @click="action('announce', { ...a, published: !a.published })"
+                >
+                  {{ a.published ? "撤下" : "发布" }}
+                </button>
+                <button
+                  class="danger"
+                  @click="
+                    action('unannounce', { id: a.id }, '确定删除这条公告？')
+                  "
+                >
+                  <Trash2 />删除
+                </button>
+              </div>
+            </div>
+          </article></template
+        >
         <template v-if="admin && page === 8">
           <section class="panel mb-4">
             <div class="row">
@@ -1190,6 +1259,23 @@ function drop(e) {
             </button></template
           >
           <template v-else>
+            <template v-if="modal === '新建公告' || modal === '编辑公告'">
+              <label
+                >公告标题<input required maxlength="80" v-model="form.title"
+              /></label>
+              <label
+                >公告正文<textarea
+                  required
+                  rows="6"
+                  maxlength="3000"
+                  v-model="form.content"
+                />
+              </label>
+              <label
+                ><input type="checkbox" v-model="form.published" />
+                发布到下载中心和分享页</label
+              ></template
+            >
             <template v-if="modal === '编辑文件'"
               ><label>文件名称<input required v-model="form.name" /></label>
               <div class="pair">

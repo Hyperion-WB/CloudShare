@@ -110,19 +110,24 @@ func save(p, h string, n int64, name string, id int64, tag, notes, folder string
 
 const listing = "select f.*,v.tag,v.size,v.hash,v.updated,coalesce((select sum(complete) from hits where file=f.id),0) downloads from files f join versions v on f.current=v.id "
 
+func board() []M {
+	return rows("select id,title,content,updated from announcements where published=1 order by updated desc,id desc")
+}
 func public(c *C) {
 	fs := rows(listing + "where public=1 order by priority desc,updated desc")
 	for _, f := range fs {
 		delete(f, "folder")
 	}
-	c.JSON(200, M{"files": fs, "versions": rows("select v.* from versions v join files f on f.id=v.file where public=1 order by v.id desc")})
+	c.JSON(200, M{"announcements": board(), "files": fs, "versions": rows("select v.* from versions v join files f on f.id=v.file where public=1 order by v.id desc")})
 }
 func state(c *C) {
 	status, _ := os.ReadFile("data/update.status")
-	c.JSON(200, M{"inbox": rows("select * from inbox order by id desc"), "inboxUsed": inboxUsage(), "inboxMax": inboxMax, "files": rows(listing + "order by updated desc"), "versions": rows("select * from versions order by id desc"), "shares": rows("select code,password!='' locked,expires,maximum,daily,quota,speed,resume,enabled,created,(select count(*) from links where links.code=s.code) count,(select group_concat(name,'、') from files join links on file=id where links.code=s.code) names,(select count(*) from hits where code=s.code) starts,(select sum(bytes) from hits where code=s.code) bytes from shares s order by created desc"), "subs": rows("select * from subscriptions"), "activity": rows("select * from activity order by id desc limit 12"), "usage": num(value("select sum(size) from (select distinct hash,size from versions)")), "stats": rows("select day,count(*) starts,sum(complete) complete,sum(failed) failed,sum(bytes) bytes from hits group by day order by day desc"), "today": day(), "token": get("github") != "", "updates": cfg.Updates, "status": string(status), "limit": cfg.Site, "keep": cfg.Versions, "backups": backups()})
+	c.JSON(200, M{"announcements": rows("select * from announcements order by updated desc,id desc"), "inbox": rows("select * from inbox order by id desc"), "inboxUsed": inboxUsage(), "inboxMax": inboxMax, "files": rows(listing + "order by updated desc"), "versions": rows("select * from versions order by id desc"), "shares": rows("select code,password!='' locked,expires,maximum,daily,quota,speed,resume,enabled,created,(select count(*) from links where links.code=s.code) count,(select group_concat(name,'、') from files join links on file=id where links.code=s.code) names,(select count(*) from hits where code=s.code) starts,(select sum(bytes) from hits where code=s.code) bytes from shares s order by created desc"), "subs": rows("select * from subscriptions"), "activity": rows("select * from activity order by id desc limit 12"), "usage": num(value("select sum(size) from (select distinct hash,size from versions)")), "stats": rows("select day,count(*) starts,sum(complete) complete,sum(failed) failed,sum(bytes) bytes from hits group by day order by day desc"), "today": day(), "token": get("github") != "", "updates": cfg.Updates, "status": string(status), "limit": cfg.Site, "keep": cfg.Versions, "backups": backups()})
 }
 
 type input struct {
+	Title, Content                                                                                   string
+	Published                                                                                        bool
 	ID, File, Expires, Maximum, Daily, Quota, Speed                                                  int64
 	Priority                                                                                         int
 	Name, Folder, Category, Description, Cover, Code, Password, Old, Repo, Asset, Branch, Tag, Token string
@@ -134,6 +139,16 @@ func action(c *C) {
 	var x input
 	body(c, &x)
 	switch c.Param("op") {
+	case "announce":
+		title, content := strings.TrimSpace(x.Title), strings.TrimSpace(x.Content)
+		require(title != "" && content != "" && len([]rune(title)) <= 80 && len([]rune(content)) <= 3000, "请填写公告标题和正文，最多 80 和 3000 字")
+		if x.ID == 0 {
+			run("insert into announcements(title,content,published,updated) values(?,?,?,?)", title, content, x.Published, now())
+		} else {
+			run("update announcements set title=?,content=?,published=?,updated=? where id=?", title, content, x.Published, now(), x.ID)
+		}
+	case "unannounce":
+		run("delete from announcements where id=?", x.ID)
 	case "approve", "reject":
 		review(x.ID, c.Param("op") == "approve")
 	case "edit":

@@ -37,7 +37,7 @@ func viewShare(c *C) {
 	for _, f := range fs {
 		delete(f, "folder")
 	}
-	c.JSON(200, M{"files": fs, "expires": s["expires"]})
+	c.JSON(200, M{"announcements": board(), "files": fs, "expires": s["expires"]})
 }
 
 type grant struct {

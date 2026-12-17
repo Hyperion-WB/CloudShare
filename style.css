@@ -931,3 +931,24 @@ body:has(.overlay) {
     font-size: 13px;
   }
 }
+.board {
+  margin-top: 22px;
+}
+.board h3 svg {
+  color: var(--blue);
+}
+.board details {
+  border-top: 1px solid var(--edge);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.board summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.board small {
+  margin-left: 10px;
+}
+.board details[open] p {
+  animation: arrive 0.18s ease-out;
+}

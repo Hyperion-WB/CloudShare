@@ -223,3 +223,50 @@ func TestSync(t *testing.T) {
 		t.Fatal("redirect")
 	}
 }
+
+func TestParallelAsset(t *testing.T) {
+	t.Chdir(t.TempDir())
+	check(os.MkdirAll(cfg.Storage, 0700))
+	old := github.Transport
+	defer func() { github.Transport = old }()
+	const total int64 = (16 << 20) + 5
+	for _, mode := range []string{"partial", "ignored", "changed"} {
+		t.Run(mode, func(t *testing.T) {
+			original, _ := http.NewRequest("GET", "https://api.github.com/file", nil)
+			stream := io.LimitReader(zeroReader{}, total)
+			res := &http.Response{ContentLength: total, Body: io.NopCloser(stream), Request: original, Header: http.Header{}}
+			res.Header.Set("ETag", `"asset"`)
+			github.Transport = transport(func(r *http.Request) (*http.Response, error) {
+				var start, end int64
+				if _, e := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &start, &end); e != nil {
+					return nil, e
+				}
+				h := http.Header{}
+				h.Set("ETag", `"asset"`)
+				h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, total))
+				status := 206
+				if mode == "ignored" {
+					status = 200
+				}
+				if mode == "changed" {
+					h.Set("ETag", `"other"`)
+				}
+				return &http.Response{StatusCode: status, Header: h, Body: io.NopCloser(io.MultiReader(strings.NewReader("x"), io.LimitReader(zeroReader{}, end-start)))}, nil
+			})
+			out, err := os.CreateTemp(".", "asset")
+			check(err)
+			defer out.Close()
+			if !parallelAsset(res, out, "") || length(out.Name()) != total {
+				t.Fatal("invalid result size")
+			}
+			for _, pos := range []int64{total / 3, 2 * (total / 3)} {
+				var b [1]byte
+				_, e := out.ReadAt(b[:], pos)
+				check(e)
+				if (mode == "partial") != (b[0] == 'x') {
+					t.Fatal("incorrect fallback", mode)
+				}
+			}
+		})
+	}
+}

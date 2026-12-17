@@ -87,6 +87,26 @@ try {
   await page.getByText("访客.txt").waitFor();
   await page.getByText("通过并私存").click();
   await page.getByText("暂无待审核文件").waitFor();
+  await page.locator("aside").getByText("公告板").click();
+  await page.getByText("新建公告").click();
+  await page.getByLabel("公告标题").fill("测试通知");
+  await page.getByLabel("公告正文").fill("<b>纯文本</b>");
+  await page.locator(".dialog .primary").click();
+  await page.getByText("测试通知").waitFor();
+  const share = await api("admin/action/share", {
+    ids: [f.id],
+    password: "secret",
+  });
+  const tab = await browser.newPage();
+  await tab.goto(base + "/s/" + share.code);
+  await tab.getByPlaceholder("输入分享密码").fill("secret");
+  assert.equal(await tab.locator(".board").count(), 0);
+  await tab.getByText("查看文件").click();
+  await tab.getByText("<b>纯文本</b>").waitFor({ timeout: 5000 });
+  await tab.close();
+  await page.getByText("撤下", { exact: true }).click();
+  await page.getByText("发布", { exact: true }).waitFor();
+  assert.equal((await api("public")).announcements.length, 0);
   assert.equal((await api("public")).files.length, 1);
   assert.equal(
     (await api("admin/state")).files.find((item) => item.name === "访客.txt")

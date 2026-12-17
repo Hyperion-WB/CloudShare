@@ -156,7 +156,7 @@ func syncRepo(id int64) {
 		etag = ""
 	}
 	var res *http.Response
-	var notes, next string
+	var notes, next, expected string
 	if branch != "" {
 		parts := strings.Split(asset, "/")
 		for i, p := range parts {
@@ -179,8 +179,9 @@ func syncRepo(id int64) {
 				Tag    string `json:"tag_name"`
 				Body   string
 				Assets []struct {
-					ID   int64
-					Name string
+					ID     int64
+					Name   string
+					Digest string
 				}
 			}
 			check(json.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(&release))
@@ -190,11 +191,27 @@ func syncRepo(id int64) {
 			for _, a := range release.Assets {
 				if asset == "" || asset == a.Name {
 					aid = a.ID
+					if strings.HasPrefix(a.Digest, "sha256:") {
+						expected = strings.TrimPrefix(a.Digest, "sha256:")
+						require(idPattern.MatchString(expected), "附件摘要无效")
+					}
 					asset = a.Name
 					break
 				}
 			}
 			require(aid > 0, "未找到匹配的 Release 附件")
+			if expected != "" && m["file"] != nil {
+				same := false
+				locked(func() {
+					same = value("select hash from versions where file=? order by id desc limit 1", m["file"]) == expected
+					if same {
+						run("update subscriptions set checked=?,status='已是最新',etag=? where id=?", now(), next, id)
+					}
+				})
+				if same {
+					return
+				}
+			}
 			res = fetch(repo+"/releases/assets/"+str(aid), "application/octet-stream", "", token)
 		}
 	}
@@ -209,18 +226,23 @@ func syncRepo(id int64) {
 	check(e)
 	defer f.Close()
 	var n int64
-	for {
-		space(8 << 20)
-		k, e := io.CopyN(f, res.Body, 8<<20)
-		n += k
-		if e == io.EOF {
-			break
+	if parallelAsset(res, f, expected) {
+		n = res.ContentLength
+	} else {
+		for {
+			space(8 << 20)
+			k, e := io.CopyN(f, res.Body, 8<<20)
+			n += k
+			if e == io.EOF {
+				break
+			}
+			check(e)
 		}
-		check(e)
 	}
 	check(f.Close())
 	require(res.ContentLength < 0 || n == res.ContentLength, "文件不完整")
 	h := digest(p)
+	require(expected == "" || h == expected, "GitHub 附件校验失败")
 	locked(func() {
 		cur := one("select * from subscriptions where id=?", id)
 		fid := integer(cur, "file")
@@ -291,4 +313,64 @@ func jobs() {
 		})
 		time.Sleep(time.Minute)
 	}
+}
+
+// Download disjoint ranges only when the representation is verifiable.
+// Keep the original stream open so a server ignoring Range needs no restart.
+func parallelAsset(res *http.Response, out *os.File, expected string) bool {
+	size := res.ContentLength
+	if size < 16<<20 || res.Request == nil || res.Uncompressed || res.Header.Get("Content-Encoding") != "" {
+		return false
+	}
+	etag := res.Header.Get("ETag")
+	strong := strings.HasPrefix(etag, "\"") && strings.HasSuffix(etag, "\"")
+	if !strong && expected == "" {
+		return false
+	}
+	space(size)
+	ctx, cancel := context.WithCancel(res.Request.Context())
+	defer cancel()
+	done := make(chan bool, 2)
+	part := size / 3
+	for i := int64(1); i <= 2; i++ {
+		start, end := i*part, (i+1)*part
+		if i == 2 {
+			end = size
+		}
+		go func() {
+			success := false
+			defer func() { done <- success }()
+			r := res.Request.Clone(ctx)
+			r.Header.Del("If-None-Match")
+			r.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end-1))
+			if strong {
+				r.Header.Set("If-Range", etag)
+			}
+			response, err := github.Do(r)
+			if err != nil {
+				return
+			}
+			defer response.Body.Close()
+			if response.StatusCode != 206 || response.Header.Get("Content-Range") != fmt.Sprintf("bytes %d-%d/%d", start, end-1, size) || response.Uncompressed || response.Header.Get("Content-Encoding") != "" {
+				return
+			}
+			if strong && response.Header.Get("ETag") != etag {
+				return
+			}
+			_, err = io.CopyN(io.NewOffsetWriter(out, start), response.Body, end-start)
+			success = err == nil
+		}()
+	}
+	_, err := io.CopyN(out, res.Body, part)
+	if err != nil {
+		cancel()
+	}
+	a, b := <-done, <-done
+	check(err)
+	if !a || !b {
+		check(out.Truncate(part))
+		_, err = io.CopyN(out, res.Body, size-part)
+		check(err)
+	}
+	return true
 }
