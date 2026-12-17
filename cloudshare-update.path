@@ -1,0 +1,6 @@
+[Unit]
+Description=Watch CloudShare update requests
+[Path]
+PathExists=/opt/cloudshare/data/update.request
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+pragma journal_mode=WAL;
+pragma foreign_keys=ON;
+create table if not exists settings(k text primary key,v text);
+create table if not exists files(id integer primary key autoincrement,name text,folder text default '',category text default '',description text default '',cover text default '',featured integer default 0,public integer default 0,allowed integer default 1,priority integer default 0,current integer);
+create table if not exists versions(id integer primary key autoincrement,file integer references files on delete cascade,tag text,notes text,size integer,hash text,updated integer);
+create index if not exists history on versions(file,id);
+create table if not exists shares(code text primary key,password text,expires integer,maximum integer,daily integer,quota integer,speed integer,resume integer,enabled integer default 1,created integer);
+create table if not exists links(code text references shares on delete cascade,file integer references files on delete cascade,primary key(code,file));
+create table if not exists hits(ticket text primary key,code text,file integer,name text,day text,bytes integer default 0,complete integer default 0,failed integer default 0,spans text default '[]');
+create index if not exists quota on hits(code,day);
+create table if not exists subscriptions(id integer primary key autoincrement,repo text,asset text,branch text,tag text,publish integer,file integer references files on delete set null,etag text default '',status text default '',checked integer default 0);
+create table if not exists activity(id integer primary key,time integer,message text);
+create index if not exists objects on versions(hash);
+create index if not exists popularity on hits(file);
+create table if not exists garbage(hash text primary key,marked integer);
+pragma user_version=1;

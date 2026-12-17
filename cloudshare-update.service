@@ -1,0 +1,8 @@
+[Unit]
+Description=Build and upgrade CloudShare
+[Service]
+Type=oneshot
+ExecStart=/opt/cloudshare/upgrade.sh
+TimeoutStartSec=45min
+MemoryMax=1300M
+Nice=10

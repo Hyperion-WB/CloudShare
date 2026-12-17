@@ -1,0 +1,27 @@
+{
+  "name": "cloudshare",
+  "version": "1.1.0",
+  "description": "",
+  "scripts": {
+    "test": "go test ./...",
+    "build": "vite build",
+    "smoke": "node smoke.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "dependencies": {
+    "@noble/hashes": "^2.5.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "lucide-vue-next": "^0.577.0",
+    "prettier": "^3.10.3",
+    "qrcode": "^1.5.4",
+    "tailwindcss": "^4.3.5",
+    "vite": "^7.3.8",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0"
+  }
+}

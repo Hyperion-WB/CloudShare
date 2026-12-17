@@ -1,0 +1,13 @@
+listen: 127.0.0.1:8080
+storage: storage
+versions: 5
+reserve_mb: 256
+uploads: 2
+downloads: 16
+per_ip: 4
+per_share: 8
+requests_per_minute: 300
+site_mb: 0
+sync_minutes: 30
+proxy: false
+updates: false

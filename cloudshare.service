@@ -1,0 +1,19 @@
+[Unit]
+Description=CloudShare server
+After=network.target
+[Service]
+User=cloudshare
+Group=cloudshare
+WorkingDirectory=/opt/cloudshare
+ExecStart=/opt/cloudshare/cloudshare
+Restart=on-failure
+RestartSec=4
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+Environment=GOMEMLIMIT=480MiB GOMAXPROCS=2
+SyslogIdentifier=cloudshare
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+node_modules/
+web/
+data/
+storage/
+config.yaml
+cloudshare
+*.exe
+*.tar.gz
+*.zip
+.env
