@@ -35,9 +35,25 @@ status '正在拉取并构建'
 [[ "$REPO" =~ ^https://github\.com/[A-Za-z0-9_-]+/[A-Za-z0-9._-]+$ && "$BRANCH" =~ ^[a-zA-Z0-9._/-]+$ ]]
 install -d -o cloudbuild -g cloudbuild "$work/src"
 build(){ runuser -u cloudbuild -- env HOME=/var/lib/cloudbuild GOMAXPROCS=2 GOMEMLIMIT=760MiB CGO_ENABLED=0 "$@"; }
-build git clone --depth 1 --single-branch --branch "$BRANCH" "$REPO" "$work/src"
+slug=${REPO#https://github.com/}
+slug=${slug%.git}
+fetch_archive(){
+ local commit
+ commit=$(build curl -fsS --max-time 25 "https://api.github.com/repos/$slug/commits/$BRANCH" |
+   build python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])') || return 1
+ [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || return 1
+ build curl -fsS --max-time 120 "https://codeload.github.com/$slug/tar.gz/$commit" -o "$work/src/source.tgz" || return 1
+ build tar -xzf "$work/src/source.tgz" --strip-components=1 -C "$work/src" || return 1
+ rev=$commit
+}
+if ! fetch_archive; then
+ install -d -o cloudbuild -g cloudbuild "$work/git"
+ build git clone --depth 1 --single-branch --branch "$BRANCH" "$REPO" "$work/git"
+ mv "$work/src" "$work/partial"
+ mv "$work/git" "$work/src"
+ rev=$(build git -C "$work/src" rev-parse HEAD)
+fi
 cd "$work/src"
-rev=$(build git rev-parse HEAD)
 if [[ -f "$d/revision" && "$(cat "$d/revision")" == "$rev" ]]; then status "已是最新 $rev"; exit 0; fi
 build npm ci --no-audit
 build npm run build
