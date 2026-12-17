@@ -154,6 +154,8 @@ func body(c *C, v any) { require(c.ShouldBindJSON(v) == nil, "参数有误") }
 func ok(c *C)          { c.JSON(200, M{"ok": true}) }
 
 type client struct {
+	submissions           int
+	submitting            bool
 	start, ban            int64
 	requests, bad, active int
 }
@@ -196,6 +198,7 @@ func guard(c *C) {
 		x.start = now()
 		x.requests = 0
 		x.bad = 0
+		x.submissions = 0
 	}
 	x.requests++
 	if x.requests > cfg.RPM {
@@ -207,8 +210,12 @@ func guard(c *C) {
 	}
 	if c.Request.Method == "POST" {
 		require(c.GetHeader("X-Cloud") == "1", "无效来源")
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
-		if !strings.HasPrefix(c.Request.URL.Path, "/api/admin/upload/") {
+		switch c.FullPath() {
+		case "/api/admin/upload/:id":
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<20)
+		case "/api/submit":
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, guestMax)
+		default:
 			func() {
 				mu.Unlock()
 				defer mu.Lock()
@@ -251,6 +258,7 @@ func router() *gin.Engine {
 	})
 	a.POST("/logout", func(c *C) { c.SetCookie("session", "", -1, "/", "", false, true); ok(c) })
 	a.GET("/public", public)
+	a.POST("/submit", submitGuest)
 	a.POST("/share/:code", viewShare)
 	a.POST("/ticket", ticket)
 	a.GET("/download/:token", download)

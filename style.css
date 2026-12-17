@@ -99,7 +99,12 @@ aside a {
   font-weight: 500;
   padding: 8px 11px;
   border-radius: 9px;
-  transition: 0.18s;
+  transition:
+    color 0.16s,
+    background-color 0.16s,
+    border-color 0.16s,
+    box-shadow 0.16s,
+    transform 0.14s;
 }
 button:hover,
 .on,
@@ -390,7 +395,10 @@ article {
   display: flex;
   gap: 14px;
   flex-direction: column;
-  transition: 0.2s;
+  transition:
+    box-shadow 0.2s,
+    border-color 0.2s,
+    translate 0.2s;
 }
 article:hover {
   box-shadow: 0 7px 22px #2345730d;
@@ -534,7 +542,7 @@ progress {
   max-height: 90dvh;
   overflow: auto;
   padding: 27px;
-  animation: arrive 0.2s;
+  animation: arrive 0.2s ease-out;
 }
 .auth {
   margin: 12vh auto;
@@ -603,7 +611,6 @@ textarea,
   .mobile {
     display: flex;
   }
-  aside:not(.show),
   nav,
   .art {
     display: none;
@@ -673,5 +680,254 @@ textarea,
   }
   .overlay {
     padding: 0;
+  }
+}
+
+/* Keep motion brief and avoid animating layout during navigation. */
+.shell {
+  --ease-out: cubic-bezier(0.2, 0.75, 0.25, 1);
+  transition:
+    background-color 0.24s,
+    color 0.2s;
+}
+header,
+aside,
+.panel,
+.search,
+.switch {
+  transition:
+    background-color 0.22s,
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+main {
+  animation: arrive 0.24s var(--ease-out);
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+button:not(:disabled):active,
+.btn:active {
+  transform: scale(0.96);
+  transition-duration: 80ms;
+}
+header button > svg {
+  animation: turn-in 0.24s var(--ease-out);
+}
+@keyframes turn-in {
+  from {
+    opacity: 0.35;
+    transform: rotate(-35deg) scale(0.75);
+  }
+}
+.switch {
+  position: relative;
+  isolation: isolate;
+}
+.switch::before {
+  content: "";
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc(50% - 3px);
+  background: var(--soft);
+  border-radius: 8px;
+  transition: transform 0.24s var(--ease-out);
+  z-index: -1;
+}
+.switch.linear::before {
+  transform: translateX(100%);
+}
+.switch button.on,
+.switch button:hover {
+  background: transparent;
+}
+.cards,
+.lines {
+  animation: view-in 0.22s var(--ease-out);
+}
+@keyframes view-in {
+  from {
+    opacity: 0.4;
+    transform: translateY(5px);
+  }
+}
+.files-move {
+  transition: transform 0.28s var(--ease-out);
+}
+.files-enter-active {
+  transition:
+    opacity 0.18s,
+    transform 0.22s var(--ease-out);
+}
+.files-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+article:has(input:checked) {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 2px var(--soft);
+}
+.type,
+.drop svg,
+.primary svg:not(.animate-spin),
+.art {
+  transition:
+    translate 0.24s var(--ease-out),
+    scale 0.24s var(--ease-out);
+}
+.drop > svg {
+  pointer-events: none;
+}
+.drop.on svg {
+  translate: 0 -4px;
+  scale: 1.15;
+}
+@media (hover: hover) and (pointer: fine) {
+  .cards article:hover {
+    translate: 0 -3px;
+  }
+  article:hover .type {
+    scale: 1.06;
+  }
+  .primary:hover:not(:disabled) svg:not(.animate-spin) {
+    translate: 0 -1px;
+  }
+  .hero:focus-within .art {
+    translate: 0 -6px;
+  }
+}
+.bars i {
+  transform-origin: bottom;
+  animation: grow-bar 0.42s var(--ease-out);
+}
+@keyframes grow-bar {
+  from {
+    transform: scaleY(0);
+  }
+}
+progress {
+  display: block;
+  height: 6px;
+  border-radius: 6px;
+  overflow: hidden;
+  accent-color: var(--blue);
+}
+progress::-webkit-progress-bar {
+  background: var(--soft);
+}
+progress::-webkit-progress-value {
+  background: var(--blue);
+  transition: width 0.14s linear;
+}
+.transfer-enter-active,
+.transfer-leave-active,
+.notice-enter-active,
+.notice-leave-active {
+  transition:
+    opacity 0.17s,
+    translate 0.2s var(--ease-out);
+}
+.transfer-enter-from,
+.transfer-leave-to {
+  opacity: 0;
+  translate: 0 -6px;
+}
+.notice-enter-from,
+.notice-leave-to {
+  opacity: 0;
+  translate: 0 12px;
+}
+.toast {
+  pointer-events: none;
+}
+.veil-enter-active {
+  transition: opacity 0.2s ease-out;
+}
+.veil-leave-active {
+  transition: opacity 0.16s ease-in;
+  pointer-events: none;
+}
+.veil-enter-from,
+.veil-leave-to {
+  opacity: 0;
+}
+.dialog {
+  outline: none;
+  animation: dialog-in 0.23s var(--ease-out);
+  transition: transform 0.16s ease-in;
+  overscroll-behavior: contain;
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0.25;
+    transform: translateY(14px) scale(0.98);
+  }
+}
+.veil-leave-to .dialog {
+  transform: translateY(8px) scale(0.985);
+}
+body:has(.overlay) {
+  overflow: hidden;
+}
+.menu-shade {
+  display: none;
+}
+@media (max-width: 800px) {
+  aside {
+    visibility: hidden;
+    transform: translateX(-105%);
+    transition:
+      transform 0.23s var(--ease-out),
+      visibility 0s 0.23s;
+  }
+  aside.show {
+    visibility: visible;
+    transform: translateX(0);
+    transition-delay: 0s;
+  }
+  .menu-shade {
+    display: block;
+    position: fixed;
+    inset: 64px 0 0;
+    z-index: 18;
+    background: #0a142955;
+  }
+  body:has(.menu-shade) {
+    overflow: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .shell :is(button, article, .type, .art, svg):not(.switch) {
+    translate: none;
+    scale: none;
+  }
+  .shell button:active,
+  .primary:hover {
+    transform: none;
+  }
+}
+.count {
+  margin-left: auto;
+  background: var(--blue);
+  color: var(--card);
+  border-radius: 99px;
+  padding: 1px 7px;
+}
+.dialog input[hidden] {
+  display: none;
+}
+@media (max-width: 480px) {
+  .guest-trigger.primary {
+    padding: 8px 10px;
+    font-size: 13px;
   }
 }

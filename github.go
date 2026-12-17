@@ -277,7 +277,7 @@ func jobs() {
 						}
 						continue
 					}
-					if value("select 1 from versions where hash=?", d.Name()) != "" {
+					if value("select 1 from versions where hash=? union all select 1 from inbox where hash=? limit 1", d.Name(), d.Name()) != "" {
 						continue
 					}
 					run("insert or ignore into garbage values(?,?)", d.Name(), now())

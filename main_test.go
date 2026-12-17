@@ -106,7 +106,64 @@ func TestLifecycle(t *testing.T) {
 	if secret(seal("test")) != "test" {
 		t.Fatal("encryption")
 	}
+	cookie = ""
+	guest := "/api/submit?name=guest.txt&size=6&public=1&file=1"
+	req("/api/submit?name=test&size=52428801", "x", "", 400)
+	req("/api/submit?name=../bad&size=1", "x", "", 400)
+	req(guest, "short", "", 400)
+	req(guest, "abcdef", "", 200)
+	req(guest, "guest!", "", 200)
+	if inboxUsage() != 12 || strings.Contains(req("/api/public", "", "", 200), "guest.txt") {
+		t.Fatal("pending file leaked or quota mismatch")
+	}
+	inboxReserved = inboxMax - 17
+	req(guest, "abcdef", "", 400)
+	inboxReserved = 0
+	req("/api/admin/action/approve", `{"id":2}`, "", 401)
+	req("/api/ticket", `{"code":"review","id":2}`, "", 400)
+	cookie = adminCookie
+	reviewURL := str(post("ticket", `{"code":"review","id":2}`)["url"])
+	if req(reviewURL, "", "", 200) != "guest!" {
+		t.Fatal("inspection")
+	}
+	post("admin/action/reject", `{"id":1}`)
+	if length(path("objects", value("select hash from versions where file=1 limit 1"))) != 6 {
+		t.Fatal("shared object deleted")
+	}
+	post("admin/action/approve", `{"id":2}`)
+	req(reviewURL, "", "", 400)
+	req("/api/admin/action/approve", `{"id":2}`, "", 400)
+	if inboxUsage() != 0 || value("select public from files where name='guest.txt'") != "0" {
+		t.Fatal("approved file must be private")
+	}
+	id := value("select id from files where name='guest.txt'")
+	post("admin/action/edit", `{"id":`+id+`,"name":"guest.txt","public":true,"allowed":true}`)
+	if !strings.Contains(req("/api/public", "", "", 200), "guest.txt") {
+		t.Fatal("explicit publication failed")
+	}
+	// Use a stream without a Content-Length header for both boundary cases.
+	for _, extra := range []int64{1, 0} {
+		q := httptest.NewRequest("POST", "/api/submit?name=limit.bin&size=52428800", io.LimitReader(zeroReader{}, guestMax+extra))
+		q.Header.Set("X-Cloud", "1")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, q)
+		if extra == 1 && w.Code != 400 || extra == 0 && w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	if inboxUsage() != guestMax {
+		t.Fatal("invalid size after boundary uploads")
+	}
+	sum := value("select hash from inbox")
+	post("admin/action/reject", `{"id":3}`)
+	if length(path("objects", sum)) != 0 || inboxUsage() != 0 {
+		t.Fatal("rejection did not release quota")
+	}
 }
+
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) { clear(p); return len(p), nil }
 
 type transport func(*http.Request) (*http.Response, error)
 

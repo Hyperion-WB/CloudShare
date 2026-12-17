@@ -13,4 +13,7 @@ create table if not exists activity(id integer primary key,time integer,message 
 create index if not exists objects on versions(hash);
 create index if not exists popularity on hits(file);
 create table if not exists garbage(hash text primary key,marked integer);
-pragma user_version=1;
+create table if not exists inbox(id integer primary key autoincrement,name text not null,size integer not null check(size between 1 and 52428800),hash text not null,created integer not null);
+create index if not exists pending_hash on inbox(hash);
+create table if not exists transient(hash text primary key);
+pragma user_version=2;

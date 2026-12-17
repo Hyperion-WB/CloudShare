@@ -5,7 +5,11 @@ exec 9>/run/cloudshare-upgrade.lock
 flock -n 9
 file=${1:?请指定数据库备份绝对路径}
 [[ -f "$file" && "$(runuser -u cloudshare -- sqlite3 -readonly "$file" 'pragma integrity_check')" == ok ]]
-runuser -u cloudshare -- sqlite3 -readonly "$file" 'select hash from versions' | while read -r hash; do
+query='select hash from versions'
+if [[ "$(runuser -u cloudshare -- sqlite3 -readonly "$file" "select count(*) from sqlite_master where type='table' and name='inbox'")" == 1 ]]; then
+ query+=' union select hash from inbox'
+fi
+runuser -u cloudshare -- sqlite3 -readonly "$file" "$query" | while read -r hash; do
  [[ -f "${2:-storage}/objects/$hash" ]] || { echo "缺少对象 $hash"; exit 1; }
 done
 systemctl stop cloudshare

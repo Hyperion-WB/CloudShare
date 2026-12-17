@@ -98,6 +98,7 @@ func save(p, h string, n int64, name string, id int64, tag, notes, folder string
 		if tag == "" {
 			tag = time.Now().Format("20060102-150405")
 		}
+		run("delete from transient where hash=?", h)
 		run("delete from garbage where hash=?", h)
 		v := run("insert into versions(file,tag,notes,size,hash,updated) values(?,?,?,?,?,?)", id, tag, notes, n, h, now())
 		run("update files set current=?,public=max(public,?) where id=?", v, publish, id)
@@ -118,7 +119,7 @@ func public(c *C) {
 }
 func state(c *C) {
 	status, _ := os.ReadFile("data/update.status")
-	c.JSON(200, M{"files": rows(listing + "order by updated desc"), "versions": rows("select * from versions order by id desc"), "shares": rows("select code,password!='' locked,expires,maximum,daily,quota,speed,resume,enabled,created,(select count(*) from links where links.code=s.code) count,(select group_concat(name,'、') from files join links on file=id where links.code=s.code) names,(select count(*) from hits where code=s.code) starts,(select sum(bytes) from hits where code=s.code) bytes from shares s order by created desc"), "subs": rows("select * from subscriptions"), "activity": rows("select * from activity order by id desc limit 12"), "usage": num(value("select sum(size) from (select distinct hash,size from versions)")), "stats": rows("select day,count(*) starts,sum(complete) complete,sum(failed) failed,sum(bytes) bytes from hits group by day order by day desc"), "today": day(), "token": get("github") != "", "updates": cfg.Updates, "status": string(status), "limit": cfg.Site, "keep": cfg.Versions, "backups": backups()})
+	c.JSON(200, M{"inbox": rows("select * from inbox order by id desc"), "inboxUsed": inboxUsage(), "inboxMax": inboxMax, "files": rows(listing + "order by updated desc"), "versions": rows("select * from versions order by id desc"), "shares": rows("select code,password!='' locked,expires,maximum,daily,quota,speed,resume,enabled,created,(select count(*) from links where links.code=s.code) count,(select group_concat(name,'、') from files join links on file=id where links.code=s.code) names,(select count(*) from hits where code=s.code) starts,(select sum(bytes) from hits where code=s.code) bytes from shares s order by created desc"), "subs": rows("select * from subscriptions"), "activity": rows("select * from activity order by id desc limit 12"), "usage": num(value("select sum(size) from (select distinct hash,size from versions)")), "stats": rows("select day,count(*) starts,sum(complete) complete,sum(failed) failed,sum(bytes) bytes from hits group by day order by day desc"), "today": day(), "token": get("github") != "", "updates": cfg.Updates, "status": string(status), "limit": cfg.Site, "keep": cfg.Versions, "backups": backups()})
 }
 
 type input struct {
@@ -133,6 +134,8 @@ func action(c *C) {
 	var x input
 	body(c, &x)
 	switch c.Param("op") {
+	case "approve", "reject":
+		review(x.ID, c.Param("op") == "approve")
 	case "edit":
 		nameOK(x.Name)
 		require(x.Cover == "" || strings.HasPrefix(x.Cover, "https://"), "请输入 HTTPS 封面地址")

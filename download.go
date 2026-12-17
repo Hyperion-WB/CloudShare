@@ -48,6 +48,10 @@ type grant struct {
 }
 
 func authorize(c *C, g grant) (M, M) {
+	if g.Code == "review" {
+		require(admin(c), "请先登录")
+		return one("select name,size,hash,-id as id from inbox where id=?", g.ID), nil
+	}
 	f := one("select f.name,f.allowed,f.public,f.id,f.current,v.hash,v.size from files f join versions v on f.id=v.file where v.id=?", g.ID)
 	switch g.Code {
 	case "admin":

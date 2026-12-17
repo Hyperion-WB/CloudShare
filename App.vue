@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, watch, nextTick, onUnmounted } from "vue";
 import {
   Cloud,
   CloudDownload,
@@ -44,6 +44,7 @@ import {
   Folder,
   Eye,
   Plus,
+  Inbox,
   PackageOpen,
   AlertCircle,
   LoaderCircle,
@@ -65,6 +66,7 @@ const tabs = [
     "文件版本",
     "下载统计",
     "系统设置",
+    "上传审核",
   ],
   icons = [
     LayoutDashboard,
@@ -75,6 +77,7 @@ const tabs = [
     History,
     ChartColumn,
     Settings,
+    Inbox,
   ];
 const theme = ref(localStorage.theme === "dark"),
   page = ref(0),
@@ -101,6 +104,25 @@ const theme = ref(localStorage.theme === "dark"),
   qr = ref(""),
   link = ref(""),
   filter = ref("全部文件");
+const dialog = ref(null);
+const mobileToggle = ref(null);
+let returnFocus;
+watch(modal, async (title, previous) => {
+  if (!previous) returnFocus = document.activeElement;
+  await nextTick();
+  if (title) dialog.value?.focus({ preventScroll: true });
+  else returnFocus?.focus({ preventScroll: true });
+});
+function escape(e) {
+  if (e.key !== "Escape" || e.isComposing) return;
+  if (modal.value) modal.value = "";
+  else if (menu.value) {
+    menu.value = false;
+    mobileToggle.value?.focus();
+  }
+}
+onMounted(() => window.addEventListener("keydown", escape));
+onUnmounted(() => window.removeEventListener("keydown", escape));
 let timer;
 function toast(s) {
   notice.value = s;
@@ -109,6 +131,7 @@ function toast(s) {
 }
 function go(i) {
   page.value = i;
+  if (i === 8) load();
   menu.value = false;
   search.value = folder.value = category.value = "";
   selected.value = [];
@@ -171,7 +194,7 @@ onMounted(() => {
         !login.value &&
         !pending.value &&
         !modal.value &&
-        [4, 7].includes(page.value)
+        [4, 7, 8].includes(page.value)
       )
         load();
     }, 8000);
@@ -319,18 +342,53 @@ function submit() {
     };
   action(op, f);
 }
-async function download(id, preview = false) {
+async function download(id, preview = false, review = false) {
   try {
     let r = await api("ticket", {
       id,
       preview,
-      code: admin ? "admin" : code || "public",
+      code: review ? "review" : admin ? "admin" : code || "public",
       password: pass.value,
     });
     if (preview) window.open(r.url, "_blank", "noopener");
     else location.assign(r.url);
   } catch (e) {
     toast(e.message);
+  }
+}
+async function guestUpload(file) {
+  if (!file || progress.value) return;
+  if (!file.size || file.size > 50 * 1024 * 1024) {
+    toast("请选择非空且不超过 50 MB 的文件");
+    return;
+  }
+  modal.value = "";
+  progress.value = { name: file.name, p: 0 };
+  try {
+    await new Promise((resolve, reject) => {
+      const r = new XMLHttpRequest();
+      const q = new URLSearchParams({ name: file.name, size: file.size });
+      r.open("POST", "/api/submit?" + q);
+      r.setRequestHeader("X-Cloud", "1");
+      r.responseType = "json";
+      r.upload.onprogress = (e) => {
+        progress.value.p = Math.min(
+          100,
+          Math.floor((e.loaded * 100) / file.size),
+        );
+      };
+      r.onload = () =>
+        r.status === 200 && r.response?.ok
+          ? resolve()
+          : reject(Error(r.response?.error || "提交失败，请稍后重试"));
+      r.onerror = () => reject(Error("网络中断，请重新上传"));
+      r.send(file);
+    });
+    toast("文件已提交，等待管理员审核");
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    progress.value = null;
   }
 }
 function pick(v = null) {
@@ -416,9 +474,16 @@ function drop(e) {
 </script>
 <template>
   <div class="shell" :class="{ dark: theme, admin: admin && !login && !busy }">
-    <header>
-      <button v-if="admin && !login" class="mobile" @click="menu = !menu">
-        <Menu /></button
+    <header :inert="!!modal">
+      <button
+        v-if="admin && !login"
+        class="mobile"
+        ref="mobileToggle"
+        aria-label="导航菜单"
+        :aria-expanded="menu"
+        @click="menu = !menu"
+      >
+        <X v-if="menu" /><Menu v-else /></button
       ><a class="brand" href="/"
         ><span><CloudDownload /></span>CloudShare</a
       >
@@ -467,7 +532,10 @@ function drop(e) {
       />
       <p class="danger">{{ error }}</p>
       <button class="primary" :disabled="pending">
-        {{ admin ? "登录" : "查看文件" }}<ArrowRight />
+        {{ admin ? "登录" : "查看文件"
+        }}<LoaderCircle class="animate-spin" v-if="pending" /><ArrowRight
+          v-else
+        />
       </button>
     </form>
     <section class="center" v-else-if="error">
@@ -475,17 +543,28 @@ function drop(e) {
       }}<button class="btn" @click="load">重新加载</button>
     </section>
     <template v-else>
-      <aside v-if="admin" :class="{ show: menu }">
+      <Transition name="veil"
+        ><div
+          class="menu-shade"
+          v-if="admin && menu"
+          @click="menu = false"
+        ></div
+      ></Transition>
+      <aside :inert="!!modal" v-if="admin" :class="{ show: menu }">
         <button
           v-for="(t, i) in tabs"
           :class="{ on: page === i }"
           @click="go(i)"
         >
-          <component :is="icons[i]" />{{ t }}</button
+          <component :is="icons[i]" />{{ t
+          }}<small class="count" v-if="i === 8 && data.inbox?.length">{{
+            data.inbox.length
+          }}</small></button
         ><a href="/" target="_blank"><ArrowUpRight />访问下载中心</a>
       </aside>
-      <main>
+      <main :key="page" :inert="!!modal">
         <input
+          v-if="admin"
           type="file"
           hidden
           ref="picker"
@@ -534,10 +613,11 @@ function drop(e) {
             {{ data.expires ? "有效期至 " + date(data.expires) : "长期有效" }}
           </p>
         </div>
-        <div class="panel" v-if="progress">
-          <p>{{ progress.name }} · {{ progress.p }}%</p>
-          <progress max="100" :value="progress.p" />
-        </div>
+        <Transition name="transfer"
+          ><div class="panel" v-if="progress">
+            <p>{{ progress.name }} · {{ progress.p }}%</p>
+            <progress :key="progress.name" max="100" :value="progress.p" /></div
+        ></Transition>
         <template v-if="admin && [0, 6].includes(page)">
           <div class="metrics">
             <div class="panel" v-for="[n, val, ic] in metrics">
@@ -554,8 +634,7 @@ function drop(e) {
                   v-for="d in stats.slice(0, 14).reverse()"
                   :title="d.day + ' · ' + d.complete"
                 >
-                  <small>{{ d.complete }}</small
-                  ><i
+                  <small>{{ d.complete }}</small><i
                     :style="{
                       height:
                         3 +
@@ -659,7 +738,15 @@ function drop(e) {
                 分享已选 ({{ selected.length }})
               </button>
             </div>
-            <div class="flex gap-2">
+            <div class="flex gap-2 flex-wrap">
+              <button
+                v-if="!admin"
+                class="primary guest-trigger"
+                :disabled="!!progress"
+                @click="open('访客上传')"
+              >
+                <UploadCloud />上传文件
+              </button>
               <select v-model="sort">
                 <option
                   v-for="n in [
@@ -673,15 +760,17 @@ function drop(e) {
                   {{ n }}
                 </option>
               </select>
-              <div class="switch">
+              <div class="switch" :class="{ linear: !grid }">
                 <button
                   title="网格视图"
+                  :aria-pressed="grid"
                   :class="{ on: grid }"
                   @click="grid = true"
                 >
                   <Grid2x2 /></button
                 ><button
                   title="列表视图"
+                  :aria-pressed="!grid"
                   :class="{ on: !grid }"
                   @click="grid = false"
                 >
@@ -694,7 +783,13 @@ function drop(e) {
             {{ category || (sort === "默认排序" ? filter : sort) }}
             <small>{{ list.length }}</small>
           </h3>
-          <section :class="grid ? 'cards' : 'lines'" v-if="list.length">
+          <TransitionGroup
+            tag="section"
+            name="files"
+            :key="grid"
+            :class="grid ? 'cards' : 'lines'"
+            v-if="list.length"
+          >
             <article class="panel" v-for="f in list" :key="f.id">
               <div class="flex items-center gap-3">
                 <input
@@ -712,8 +807,7 @@ function drop(e) {
                 </div>
                 <div class="min-w-0 grow">
                   <button class="filename" @click="open('文件详情', f)">
-                    {{ f.name }}</button
-                  ><small
+                    {{ f.name }}</button><small
                     >{{ ext(f).toUpperCase() || "文件" }} · {{ size(f.size) }} ·
                     {{ f.tag }}</small
                   >
@@ -757,7 +851,7 @@ function drop(e) {
                 </div>
               </div>
             </article>
-          </section>
+          </TransitionGroup>
           <div v-else class="panel center">
             <div class="empty"><PackageOpen /></div>
             <h3>
@@ -781,6 +875,59 @@ function drop(e) {
           </div>
         </template>
 
+        <template v-if="admin && page === 8">
+          <section class="panel mb-4">
+            <div class="row">
+              <h3>待审核 · {{ data.inbox.length }} 个文件</h3>
+              <button @click="load"><RefreshCw />刷新</button>
+            </div>
+            <p>
+              临时空间已用 {{ size(data.inboxUsed) }} /
+              {{ size(data.inboxMax) }}，含正在上传的文件。
+            </p>
+            <progress
+              :value="data.inboxUsed"
+              :max="data.inboxMax"
+              aria-label="临时空间用量"
+            />
+            <p>
+              通过后转入「文件管理 →
+              访客上传」，默认私有。可在编辑文件时选择公开。请谨慎检查陌生文件。
+            </p>
+          </section>
+          <div v-if="!data.inbox.length" class="panel center">
+            <Inbox />
+            <h3>暂无待审核文件</h3>
+          </div>
+          <article class="panel mb-4" v-for="f in data.inbox" :key="f.id">
+            <div class="row">
+              <div>
+                <h3>{{ f.name }}</h3>
+                <p>{{ size(f.size) }} · {{ date(f.created) }}</p>
+              </div>
+              <div class="flex gap-2 flex-wrap">
+                <button @click="download(f.id, false, true)">
+                  <Download />下载检查
+                </button>
+                <button
+                  class="danger"
+                  :disabled="pending"
+                  @click="action('reject', { id: f.id }, '拒绝并删除此投稿？')"
+                >
+                  <X />拒绝
+                </button>
+                <button
+                  class="primary"
+                  :disabled="pending"
+                  @click="action('approve', { id: f.id })"
+                >
+                  <Check />通过并私存
+                </button>
+              </div>
+            </div>
+            <small>SHA-256 · {{ f.hash }}</small>
+          </article>
+        </template>
         <template v-if="admin && page === 2"
           ><div class="panel row" v-for="s in data.shares">
             <div>
@@ -838,8 +985,9 @@ function drop(e) {
               <button
                 @click="action('publish', { id: s.id, publish: !s.publish })"
               >
-                {{ s.publish ? "关闭自动公开" : "开启自动公开" }}</button
-              ><button @click="action('sync', { id: s.id })">
+                {{
+                  s.publish ? "关闭自动公开" : "开启自动公开"
+                }}</button><button @click="action('sync', { id: s.id })">
                 <RefreshCw />立即同步</button
               ><button
                 @click="
@@ -897,231 +1045,282 @@ function drop(e) {
         >
       </main></template
     >
-    <div class="overlay" v-if="modal" @mousedown.self="modal = ''">
-      <form @submit.prevent="submit" class="panel dialog">
-        <div class="row mb-5">
-          <h2>{{ modal }}</h2>
-          <button type="button" @click="modal = ''"><X /></button>
-        </div>
-        <template v-if="modal === '文件详情'"
-          ><h3>{{ form.name }}</h3>
-          <p class="whitespace-pre-wrap">{{ form.description }}</p>
-          <p>
-            {{ size(form.size) }} · {{ date(form.updated) }} ·
-            {{ form.category || "未分类" }}
-          </p>
-          <small>SHA-256 · {{ form.hash }}</small>
-          <div class="flex flex-wrap my-3" v-if="admin">
-            <button type="button" @click="open('编辑文件', form)">
-              编辑 / 公开</button
-            ><button type="button" @click="open('上传新版本', form)">
-              上传新版本</button
-            ><button
-              type="button"
-              v-if="
-                /^(png|jpg|jpeg|webp|gif|pdf|txt|md|json|csv|log)$/.test(
-                  ext(form),
-                )
-              "
-              @click="download(form.current, true)"
-            >
-              <Eye />预览</button
-            ><button
-              type="button"
-              class="danger"
-              @click="action('delete', { id: form.id }, '删除文件及所有版本？')"
-            >
-              删除文件
+    <Transition name="veil"
+      ><div class="overlay" v-if="modal" @mousedown.self="modal = ''">
+        <form
+          ref="dialog"
+          :key="modal"
+          tabindex="-1"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="modal"
+          @submit.prevent="submit"
+          class="panel dialog"
+        >
+          <div class="row mb-5">
+            <h2>{{ modal }}</h2>
+            <button type="button" aria-label="关闭" @click="modal = ''">
+              <X />
             </button>
           </div>
-          <button
-            v-if="code"
-            type="button"
-            class="primary mt-4"
-            @click="download(form.current)"
-          >
-            下载
-          </button>
-          <div class="item" v-for="v in versions(form)">
-            <div class="row">
-              <b>{{ v.tag }} {{ form.current === v.id ? "· 当前" : "" }}</b>
-              <div class="flex">
-                <template v-if="admin && form.current !== v.id"
-                  ><button
-                    type="button"
-                    @click="action('current', { id: v.id })"
-                  >
-                    设为当前</button
-                  ><button
-                    type="button"
-                    @click="action('remove', { id: v.id }, '删除该版本？')"
-                  >
-                    <Trash2 /></button></template
-                ><button
-                  type="button"
-                  v-if="admin || form.allowed"
-                  @click="download(v.id)"
-                >
-                  <Download />
-                </button>
-              </div>
-            </div>
-            <p>{{ date(v.updated) }} · {{ size(v.size) }}</p>
-            <p class="whitespace-pre-wrap">{{ v.notes }}</p>
-            <small>{{ v.hash }}</small>
-          </div>
-        </template>
-        <div
-          v-else-if="modal.includes('链接') || modal === '直链下载'"
-          class="text-center"
-        >
-          <img class="mx-auto" :src="qr" />
-          <p>{{ link }}</p>
-          <button
-            class="primary mx-auto mt-4"
-            type="button"
-            @click="copy(link)"
-          >
-            <Copy />复制链接
-          </button>
-        </div>
-        <template v-else-if="modal === '上传新版本'"
-          ><input
-            placeholder="版本号（默认使用时间）"
-            v-model="form.newtag"
-          /><textarea placeholder="更新说明" v-model="form.notes" />
-          <p v-if="progress">{{ progress.name }} · {{ progress.p }}%</p>
-          <button
-            type="button"
-            class="primary"
-            :disabled="!!progress"
-            @click="pick(form)"
-          >
-            选择文件上传
-          </button></template
-        >
-        <template v-else>
-          <template v-if="modal === '编辑文件'"
-            ><label>文件名称<input required v-model="form.name" /></label>
-            <div class="pair">
-              <label
-                >文件夹<input
-                  list="folders"
-                  v-model="form.folder"
-                  placeholder="输入或选择"
-                /><datalist id="folders">
-                  <option v-for="n in folders">{{ n }}</option>
-                </datalist></label
-              ><label
-                >分类<input list="cats" v-model="form.category" /><datalist
-                  id="cats"
-                >
-                  <option v-for="n in cats">{{ n }}</option>
-                </datalist></label
-              >
-            </div>
-            <textarea v-model="form.description" placeholder="文件说明" /><input
-              v-model="form.cover"
-              type="url"
-              placeholder="封面图片 HTTPS 地址"
-            /><label
-              >排序权重（越大越靠前）<input
-                type="number"
-                required
-                v-model.number="form.priority"
-            /></label>
-            <div class="flex flex-wrap gap-3">
-              <label
-                v-for="(n, k) in {
-                  public: '公开文件',
-                  allowed: '允许公开下载',
-                  featured: '推荐',
-                }"
-                ><input type="checkbox" v-model="form[k]" /> {{ n }}</label
-              >
-            </div>
-            <p>公开后将展示全部保留版本。</p></template
-          >
-          <template v-if="modal === '创建分享'"
-            ><p>已选 {{ form.ids.length }} 个文件 · 各项限制填 0 表示不限</p>
+          <template v-if="modal === '访客上传'">
+            <p>每次提交一个文件，最大 50 MB。管理员审核通过后才能选择公开。</p>
             <input
-              placeholder="分享密码（可选）"
-              v-model="form.password"
-            /><label
-              >过期时间（可选）<input
-                type="datetime-local"
-                v-model="form.until"
-            /></label>
-            <div class="pair">
-              <label
-                v-for="(n, k) in {
-                  maximum: '总次数',
-                  daily: '每日次数',
-                  quota: '总流量 (MB)',
-                  speed: '速度 (KB/s)',
-                }"
-                >{{ n
-                }}<input
-                  required
-                  min="0"
-                  type="number"
-                  v-model.number="form[k]"
-              /></label>
+              type="file"
+              hidden
+              ref="guestPicker"
+              @change="
+                guestUpload($event.target.files[0]);
+                $event.target.value = '';
+              "
+            />
+            <button
+              type="button"
+              class="drop my-4"
+              :class="{ on: drag }"
+              @dragover.prevent="drag = true"
+              @dragleave="drag = false"
+              @drop.prevent="
+                drag = false;
+                guestUpload($event.dataTransfer.files[0]);
+              "
+              @click="$refs.guestPicker.click()"
+            >
+              <UploadCloud />拖放文件或点击选择并提交
+            </button>
+            <small>请勿上传敏感信息或无权分享的文件。</small>
+          </template>
+          <template v-else-if="modal === '文件详情'"
+            ><h3>{{ form.name }}</h3>
+            <p class="whitespace-pre-wrap">{{ form.description }}</p>
+            <p>
+              {{ size(form.size) }} · {{ date(form.updated) }} ·
+              {{ form.category || "未分类" }}
+            </p>
+            <small>SHA-256 · {{ form.hash }}</small>
+            <div class="flex flex-wrap my-3" v-if="admin">
+              <button type="button" @click="open('编辑文件', form)">
+                编辑 / 公开</button
+              ><button type="button" @click="open('上传新版本', form)">
+                上传新版本</button
+              ><button
+                type="button"
+                v-if="
+                  /^(png|jpg|jpeg|webp|gif|pdf|txt|md|json|csv|log)$/.test(
+                    ext(form),
+                  )
+                "
+                @click="download(form.current, true)"
+              >
+                <Eye />预览</button
+              ><button
+                type="button"
+                class="danger"
+                @click="
+                  action('delete', { id: form.id }, '删除文件及所有版本？')
+                "
+              >
+                删除文件
+              </button>
             </div>
-            <label
-              ><input type="checkbox" v-model="form.resume" />
-              允许断点续传</label
-            ></template
+            <button
+              v-if="code"
+              type="button"
+              class="primary mt-4"
+              @click="download(form.current)"
+            >
+              下载
+            </button>
+            <div class="item" v-for="v in versions(form)">
+              <div class="row">
+                <b>{{ v.tag }} {{ form.current === v.id ? "· 当前" : "" }}</b>
+                <div class="flex">
+                  <template v-if="admin && form.current !== v.id"
+                    ><button
+                      type="button"
+                      @click="action('current', { id: v.id })"
+                    >
+                      设为当前</button
+                    ><button
+                      type="button"
+                      @click="action('remove', { id: v.id }, '删除该版本？')"
+                    >
+                      <Trash2 /></button></template
+                  ><button
+                    type="button"
+                    v-if="admin || form.allowed"
+                    @click="download(v.id)"
+                  >
+                    <Download />
+                  </button>
+                </div>
+              </div>
+              <p>{{ date(v.updated) }} · {{ size(v.size) }}</p>
+              <p class="whitespace-pre-wrap">{{ v.notes }}</p>
+              <small>{{ v.hash }}</small>
+            </div>
+          </template>
+          <div
+            v-else-if="modal.includes('链接') || modal === '直链下载'"
+            class="text-center"
           >
-          <template v-if="modal === '添加订阅'"
+            <img class="mx-auto" :src="qr" />
+            <p>{{ link }}</p>
+            <button
+              class="primary mx-auto mt-4"
+              type="button"
+              @click="copy(link)"
+            >
+              <Copy />复制链接
+            </button>
+          </div>
+          <template v-else-if="modal === '上传新版本'"
             ><input
-              required
-              v-model="form.repo"
-              placeholder="GitHub 仓库地址或 owner/repo"
-            /><input
-              v-model="form.asset"
-              placeholder="附件名（默认首个）或分支文件路径"
-            /><input
-              v-model="form.branch"
-              placeholder="分支名（留空使用 Release）"
-            /><input
-              v-model="form.tag"
-              placeholder="指定 Release Tag（可选）"
-            /><label
-              ><input type="checkbox" v-model="form.publish" />
-              更新后自动公开</label
-            ></template
+              placeholder="版本号（默认使用时间）"
+              v-model="form.newtag"
+            /><textarea placeholder="更新说明" v-model="form.notes" />
+            <p v-if="progress">{{ progress.name }} · {{ progress.p }}%</p>
+            <button
+              type="button"
+              class="primary"
+              :disabled="!!progress"
+              @click="pick(form)"
+            >
+              选择文件上传
+            </button></template
           >
-          <input
-            v-if="modal === 'GitHub Token'"
-            type="password"
-            v-model="form.token"
-            placeholder="新 Token，留空保存可清除"
-          />
-          <input
-            v-if="modal === '修改密码'"
-            required
-            type="password"
-            v-model="form.old"
-            placeholder="原密码"
-          />
-          <input
-            v-if="['修改密码', '热更新'].includes(modal)"
-            required
-            type="password"
-            v-model="form.password"
-            :placeholder="
-              modal === '热更新'
-                ? '输入管理员密码确认执行更新'
-                : '新密码（至少 12 字节）'
-            "
-          />
-          <button class="primary w-full mt-3" :disabled="pending">
-            {{ modal === "热更新" ? "确认更新" : "确定" }}
-          </button>
-        </template>
-      </form>
-    </div>
-    <div class="toast" v-if="notice">{{ notice }}</div>
+          <template v-else>
+            <template v-if="modal === '编辑文件'"
+              ><label>文件名称<input required v-model="form.name" /></label>
+              <div class="pair">
+                <label
+                  >文件夹<input
+                    list="folders"
+                    v-model="form.folder"
+                    placeholder="输入或选择"
+                  /><datalist id="folders">
+                    <option v-for="n in folders">{{ n }}</option>
+                  </datalist></label
+                ><label
+                  >分类<input list="cats" v-model="form.category" /><datalist
+                    id="cats"
+                  >
+                    <option v-for="n in cats">{{ n }}</option>
+                  </datalist></label
+                >
+              </div>
+              <textarea
+                v-model="form.description"
+                placeholder="文件说明"
+              /><input
+                v-model="form.cover"
+                type="url"
+                placeholder="封面图片 HTTPS 地址"
+              /><label
+                >排序权重（越大越靠前）<input
+                  type="number"
+                  required
+                  v-model.number="form.priority"
+              /></label>
+              <div class="flex flex-wrap gap-3">
+                <label
+                  v-for="(n, k) in {
+                    public: '公开文件',
+                    allowed: '允许公开下载',
+                    featured: '推荐',
+                  }"
+                  ><input type="checkbox" v-model="form[k]" /> {{ n }}</label
+                >
+              </div>
+              <p>公开后将展示全部保留版本。</p></template
+            >
+            <template v-if="modal === '创建分享'"
+              ><p>已选 {{ form.ids.length }} 个文件 · 各项限制填 0 表示不限</p>
+              <input
+                placeholder="分享密码（可选）"
+                v-model="form.password"
+              /><label
+                >过期时间（可选）<input
+                  type="datetime-local"
+                  v-model="form.until"
+              /></label>
+              <div class="pair">
+                <label
+                  v-for="(n, k) in {
+                    maximum: '总次数',
+                    daily: '每日次数',
+                    quota: '总流量 (MB)',
+                    speed: '速度 (KB/s)',
+                  }"
+                  >{{ n
+                  }}<input
+                    required
+                    min="0"
+                    type="number"
+                    v-model.number="form[k]"
+                /></label>
+              </div>
+              <label
+                ><input type="checkbox" v-model="form.resume" />
+                允许断点续传</label
+              ></template
+            >
+            <template v-if="modal === '添加订阅'"
+              ><input
+                required
+                v-model="form.repo"
+                placeholder="GitHub 仓库地址或 owner/repo"
+              /><input
+                v-model="form.asset"
+                placeholder="附件名（默认首个）或分支文件路径"
+              /><input
+                v-model="form.branch"
+                placeholder="分支名（留空使用 Release）"
+              /><input
+                v-model="form.tag"
+                placeholder="指定 Release Tag（可选）"
+              /><label
+                ><input type="checkbox" v-model="form.publish" />
+                更新后自动公开</label
+              ></template
+            >
+            <input
+              v-if="modal === 'GitHub Token'"
+              type="password"
+              v-model="form.token"
+              placeholder="新 Token，留空保存可清除"
+            />
+            <input
+              v-if="modal === '修改密码'"
+              required
+              type="password"
+              v-model="form.old"
+              placeholder="原密码"
+            />
+            <input
+              v-if="['修改密码', '热更新'].includes(modal)"
+              required
+              type="password"
+              v-model="form.password"
+              :placeholder="
+                modal === '热更新'
+                  ? '输入管理员密码确认执行更新'
+                  : '新密码（至少 12 字节）'
+              "
+            />
+            <button class="primary w-full mt-3" :disabled="pending">
+              <LoaderCircle class="animate-spin" v-if="pending" />{{
+                modal === "热更新" ? "确认更新" : "确定"
+              }}
+            </button>
+          </template>
+        </form>
+      </div>
+    </Transition>
+    <Transition name="notice"
+      ><div class="toast" role="status" v-if="notice" :key="notice">
+        {{ notice }}
+      </div></Transition
+    >
   </div>
 </template>
